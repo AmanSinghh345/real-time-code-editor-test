@@ -1001,3 +1001,23 @@ footer a:hover {
 .remoteScreenShareParticipant video {
   object-fit: contain;
 }
+
+@media (max-width: 900px) {
+  .mainContent {
+    flex-direction: column;
+  }
+
+  .rightPanel {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 260px;
+    border-left: 0;
+    border-top: 1px solid #424242;
+    flex-shrink: 0;
+  }
+
+  .topBar {
+    overflow-x: auto;
+  }
+}
