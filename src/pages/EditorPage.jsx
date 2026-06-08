@@ -16,6 +16,7 @@ import { VideoCallProvider } from "../context/VideoCallContext.jsx";
 import VideoContainer from "../components/VideoContainer.jsx";
 import {
   ParticipantView,
+  SfuModels,
   useCallStateHooks,
 } from "@stream-io/video-react-sdk";
 
@@ -41,9 +42,11 @@ const RemoteScreenShareViewer = ({ children }) => {
   const { useParticipants } = useCallStateHooks();
   const participants = useParticipants();
 
-  // Check karo agar koi aisa participant hai jo 'local' nahi hai aur uski screen share stream chal rahi hai
+  // Render as soon as the screen-share track is published so Stream can subscribe to it.
   const remoteSharer = participants.find(
-    (p) => !p.isLocalParticipant && p.screenShareStream,
+    (p) =>
+      !p.isLocalParticipant &&
+      p.publishedTracks.includes(SfuModels.TrackType.SCREEN_SHARE),
   );
 
   if (remoteSharer) {

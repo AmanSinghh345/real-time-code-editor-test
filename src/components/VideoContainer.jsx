@@ -77,6 +77,9 @@ const VideoContainerContent = () => {
 
           //  NAYA FEATURE: Check karna ki banda abhi bol raha hai ya nahi
           const isSpeaking = p.isSpeaking;
+          const isScreenSharing = p.publishedTracks.includes(
+            SfuModels.TrackType.SCREEN_SHARE,
+          );
 
           return (
             <React.Fragment key={p.sessionId}>
@@ -199,7 +202,7 @@ const VideoContainerContent = () => {
               </div>
 
               {/* 2. SCREEN SHARE CARD (Ab sirf tumhara local screen share bottom me dikhega) */}
-              {p.screenShareStream && p.isLocalParticipant && (
+              {isScreenSharing && p.isLocalParticipant && (
                 <div
                   style={{
                     position: "relative",
