@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from "react";
 import toast from "react-hot-toast";
 
 import ACTIONS from "../Actions.js";
-import Client from "../components/Client.jsx";
 import Editor from "../components/Editor.jsx";
 import Output from "../components/Output.jsx";
 import ChatBox from "../components/ChatBox.jsx";
@@ -322,11 +321,6 @@ const EditorPageContent = ({ roomId, locationState }) => {
           </div>
 
           <div className="topBarRight">
-            <div className="topAvatarRow">
-              {clients.map((client) => (
-                <Client key={client.socketId} username={client.username} />
-              ))}
-            </div>
             <button className="btn copyBtn" onClick={copyRoomId}>
               Copy Room ID
             </button>
