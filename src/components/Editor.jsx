@@ -16,17 +16,14 @@ const Editor = ({
 }) => {
   const editorRef = useRef(null);
   const activeFileIdRef = useRef(activeFileId);
+  const didMountRef = useRef(false);
+  const didContentSyncRef = useRef(false);
 
   //  UPDATE 1: onCodeChange ko dependency cycle se bachane ke liye ref me store kiya
   const onCodeChangeRef = useRef(onCodeChange);
   useEffect(() => {
     onCodeChangeRef.current = onCodeChange;
   }, [onCodeChange]);
-
-  // Keep ref synchronized with the latest active file identifier safely
-  useEffect(() => {
-    activeFileIdRef.current = activeFileId;
-  }, [activeFileId]);
 
   useEffect(() => {
     let currentSocket = socketRef.current;
@@ -71,6 +68,10 @@ const Editor = ({
         editorRef.current.setValue(savedCode);
       } else {
         editorRef.current.setValue(fileContent || "");
+      }
+
+      if (onCodeChangeRef.current) {
+        onCodeChangeRef.current(editorRef.current.getValue());
       }
 
       // Handle user keystrokes changes operations
@@ -127,6 +128,12 @@ const Editor = ({
   // File transition swap operational view hook loader
   useEffect(() => {
     if (editorRef.current) {
+      if (!didMountRef.current) {
+        didMountRef.current = true;
+        activeFileIdRef.current = activeFileId;
+        return;
+      }
+
       // 1. Switch karne se pehle purana content save karo
       // activeFileIdRef.current abhi bhi purani file ki ID hold kar raha hai
       const currentCode = editorRef.current.getValue();
@@ -136,7 +143,8 @@ const Editor = ({
       );
 
       // 2. Nayi file ka content seedha props se uthao (Kyunki parent ne file array already sync kar diya hai)
-      const contentToLoad = fileContent || "";
+      const savedCode = localStorage.getItem(`code-${roomId}-${activeFileId}`);
+      const contentToLoad = savedCode !== null ? savedCode : fileContent || "";
 
       // 3. Editor update karo
       if (editorRef.current.getValue() !== contentToLoad) {
@@ -146,7 +154,21 @@ const Editor = ({
       // 4. Ref update karo (taaki agle switch ke liye ye purani ban jaye)
       activeFileIdRef.current = activeFileId;
     }
-  }, [activeFileId, roomId, fileContent]); //  MASTER FIX: fileContent dependency is strictly required here
+  }, [activeFileId, roomId]);
+
+  useEffect(() => {
+    if (!editorRef.current || fileContent === undefined) return;
+
+    if (!didContentSyncRef.current) {
+      didContentSyncRef.current = true;
+      return;
+    }
+
+    const currentCode = editorRef.current.getValue();
+    if (currentCode !== fileContent) {
+      editorRef.current.setValue(fileContent || "");
+    }
+  }, [fileContent]);
 
   // FIX 4: Yeh function editor ke andar dabaaye gaye Spacebar keyboard click ko global browser tak pahuche se strictly BLOCK karega!
   const handleEditorKeyDown = (e) => {

@@ -36,6 +36,42 @@ const extensionToLangMap = {
   rb: 72,
 };
 
+const defaultFiles = [{ id: "1", name: "main.cpp", content: "" }];
+
+const getWorkspaceStorageKey = (roomId) => `workspace-${roomId}`;
+
+const loadStoredWorkspace = (roomId) => {
+  try {
+    const stored = localStorage.getItem(getWorkspaceStorageKey(roomId));
+    if (!stored) return { files: defaultFiles, activeFileId: "1" };
+
+    const parsed = JSON.parse(stored);
+    if (!Array.isArray(parsed.files) || parsed.files.length === 0) {
+      return { files: defaultFiles, activeFileId: "1" };
+    }
+
+    const activeFileId = parsed.files.some((f) => f.id === parsed.activeFileId)
+      ? parsed.activeFileId
+      : parsed.files[0].id;
+
+    return { files: parsed.files, activeFileId };
+  } catch (error) {
+    console.error("Failed to load stored workspace:", error);
+    return { files: defaultFiles, activeFileId: "1" };
+  }
+};
+
+const saveStoredWorkspace = (roomId, files, activeFileId) => {
+  try {
+    localStorage.setItem(
+      getWorkspaceStorageKey(roomId),
+      JSON.stringify({ files, activeFileId }),
+    );
+  } catch (error) {
+    console.error("Failed to save workspace:", error);
+  }
+};
+
 // NAYA COMPONENT: Dusre (remote) users ki screen share ko editor ki jagah badi dikhane ke liye
 const RemoteScreenShareViewer = ({ children }) => {
   const { useParticipants } = useCallStateHooks();
@@ -107,7 +143,11 @@ const EditorPage = () => {
 // Internal Collaborative Workspace Container System
 const EditorPageContent = ({ roomId, locationState }) => {
   const socketRef = useRef(null);
-  const codeRef = useRef(null);
+  const initialWorkspaceRef = useRef(loadStoredWorkspace(roomId));
+  const initialActiveFile = initialWorkspaceRef.current.files.find(
+    (file) => file.id === initialWorkspaceRef.current.activeFileId,
+  );
+  const codeRef = useRef(initialActiveFile?.content || "");
   const reactNavigator = useNavigate();
 
   const [clients, setClients] = useState([]);
@@ -115,10 +155,10 @@ const EditorPageContent = ({ roomId, locationState }) => {
   const [activeLeftPanel, setActiveLeftPanel] = useState("editor");
   const [currentSocketId, setCurrentSocketId] = useState(null);
 
-  const [files, setFiles] = useState([
-    { id: "1", name: "main.cpp", content: "" },
-  ]);
-  const [activeFileId, setActiveFileId] = useState("1");
+  const [files, setFiles] = useState(initialWorkspaceRef.current.files);
+  const [activeFileId, setActiveFileId] = useState(
+    initialWorkspaceRef.current.activeFileId,
+  );
 
   //  MASTER FIX 1: Socket ke andar fresh state access karne ke liye refs lagaye (Stale Closure fix)
   const filesRef = useRef(files);
@@ -131,6 +171,10 @@ const EditorPageContent = ({ roomId, locationState }) => {
   useEffect(() => {
     activeFileIdRef.current = activeFileId;
   }, [activeFileId]);
+
+  useEffect(() => {
+    saveStoredWorkspace(roomId, files, activeFileId);
+  }, [roomId, files, activeFileId]);
 
   useEffect(() => {
     let isMounted = true;
@@ -181,12 +225,53 @@ const EditorPageContent = ({ roomId, locationState }) => {
           setFiles(updatedWorkspace);
 
           // Naye user ko poori files array aur current active file bhejo
-          socketRef.current.emit(ACTIONS.SYNC_CODE, {
-            socketId,
-            code: currentCode, // Backward compatibility for older connections
-            files: updatedWorkspace,
-            activeFileId: currentActiveId,
-          });
+          if (socketId !== socketRef.current.id) {
+            socketRef.current.emit(ACTIONS.SYNC_CODE, {
+              socketId,
+              code: currentCode, // Backward compatibility for older connections
+              files: updatedWorkspace,
+              activeFileId: currentActiveId,
+            });
+          }
+        },
+      );
+
+      socketRef.current.on(
+        ACTIONS.CODE_CHANGE,
+        ({
+          fileId,
+          code,
+          files: incomingFiles,
+          activeFileId: incomingActiveFileId,
+        }) => {
+          if (
+            incomingFiles &&
+            Array.isArray(incomingFiles) &&
+            incomingFiles.length > 0 &&
+            incomingActiveFileId
+          ) {
+            setFiles(incomingFiles);
+            setActiveFileId(incomingActiveFileId);
+            const activeFileData = incomingFiles.find(
+              (f) => f.id === incomingActiveFileId,
+            );
+            codeRef.current = activeFileData
+              ? activeFileData.content
+              : code || "";
+            saveStoredWorkspace(roomId, incomingFiles, incomingActiveFileId);
+            return;
+          }
+
+          if (fileId) {
+            setFiles((prev) =>
+              prev.map((f) => (f.id === fileId ? { ...f, content: code } : f)),
+            );
+            if (fileId === activeFileIdRef.current) {
+              codeRef.current = code;
+            }
+          } else {
+            codeRef.current = code;
+          }
         },
       );
 
@@ -237,6 +322,7 @@ const EditorPageContent = ({ roomId, locationState }) => {
       socketRef.current?.off("file_delete");
       socketRef.current?.off("file_switch");
       socketRef.current?.off("panel_switch");
+      socketRef.current?.off(ACTIONS.CODE_CHANGE);
     };
   }, [roomId, locationState?.username, reactNavigator]);
 
@@ -261,6 +347,7 @@ const EditorPageContent = ({ roomId, locationState }) => {
 
   function leaveRoom() {
     localStorage.removeItem(`code-${roomId}`);
+    localStorage.removeItem(getWorkspaceStorageKey(roomId));
     reactNavigator("/");
   }
 
@@ -440,6 +527,13 @@ const EditorPageContent = ({ roomId, locationState }) => {
                         }
                         onCodeChange={(code) => {
                           codeRef.current = code;
+                          setFiles((prev) =>
+                            prev.map((f) =>
+                              f.id === activeFileId
+                                ? { ...f, content: code }
+                                : f,
+                            ),
+                          );
                         }}
                       />
                     )}

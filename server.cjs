@@ -51,6 +51,10 @@ app.use((req, res) => {
 });
 
 const userSocketMap = {};
+const reconnectTimers = {};
+
+const getReconnectKey = (roomId, username) => `${roomId}:${username || ""}`;
+
 function getAllConnectedClients(roomId) {
   return Array.from(io.sockets.adapter.rooms.get(roomId) || []).map(
     (socketId) => ({
@@ -63,6 +67,13 @@ function getAllConnectedClients(roomId) {
 io.on("connection", (socket) => {
   socket.on(ACTIONS.JOIN, ({ roomId, username }) => {
     userSocketMap[socket.id] = username;
+
+    const reconnectKey = getReconnectKey(roomId, username);
+    if (reconnectTimers[reconnectKey]) {
+      clearTimeout(reconnectTimers[reconnectKey]);
+      delete reconnectTimers[reconnectKey];
+    }
+
     socket.join(roomId);
     const clients = getAllConnectedClients(roomId);
     clients.forEach(({ socketId }) => {
@@ -95,9 +106,9 @@ io.on("connection", (socket) => {
     socket.in(roomId).emit("panel_switch", { panel });
   });
 
-  // Sync initial code for late joiners
-  socket.on(ACTIONS.SYNC_CODE, ({ socketId, code }) => {
-    io.to(socketId).emit(ACTIONS.CODE_CHANGE, { code });
+  // Sync full workspace for late joiners
+  socket.on(ACTIONS.SYNC_CODE, ({ socketId, code, files, activeFileId }) => {
+    io.to(socketId).emit(ACTIONS.CODE_CHANGE, { code, files, activeFileId });
   });
 
   socket.on("whiteboard_draw", ({ roomId, delta }) => {
@@ -111,10 +122,28 @@ io.on("connection", (socket) => {
   socket.on("disconnecting", () => {
     const rooms = [...socket.rooms];
     rooms.forEach((roomId) => {
-      socket.in(roomId).emit(ACTIONS.DISCONNECTED, {
-        socketId: socket.id,
-        username: userSocketMap[socket.id],
-      });
+      if (roomId === socket.id) return;
+
+      const username = userSocketMap[socket.id];
+      const reconnectKey = getReconnectKey(roomId, username);
+
+      reconnectTimers[reconnectKey] = setTimeout(() => {
+        const hasReplacementConnection = Array.from(
+          io.sockets.adapter.rooms.get(roomId) || [],
+        ).some(
+          (socketId) =>
+            socketId !== socket.id && userSocketMap[socketId] === username,
+        );
+
+        if (!hasReplacementConnection) {
+          socket.in(roomId).emit(ACTIONS.DISCONNECTED, {
+            socketId: socket.id,
+            username,
+          });
+        }
+
+        delete reconnectTimers[reconnectKey];
+      }, 1500);
     });
     delete userSocketMap[socket.id];
     socket.leave();
